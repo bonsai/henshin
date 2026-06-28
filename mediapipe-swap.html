@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>MediaPipe Hands - Left/Right Swap</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+    }
+
+    h1 {
+      color: #fff;
+      margin-bottom: 20px;
+      text-shadow: 0 2px 10px rgba(0,0,0,0.3);
+    }
+
+    .container {
+      position: relative;
+      display: flex;
+      gap: 20px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    .video-container {
+      position: relative;
+      border-radius: 15px;
+      overflow: hidden;
+      box-shadow: 0 10px 40px rgba(0,0,0,0.4);
+    }
+
+    video, canvas {
+      display: block;
+      width: 640px;
+      height: 480px;
+    }
+
+    video {
+      transform: scaleX(-1);
+    }
+
+    canvas {
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+
+    .controls {
+      margin-top: 20px;
+      display: flex;
+      gap: 15px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+
+    button {
+      padding: 12px 30px;
+      font-size: 16px;
+      border: none;
+      border-radius: 25px;
+      cursor: pointer;
+      transition: all 0.3s ease;
+      font-weight: bold;
+      text-transform: uppercase;
+      letter-spacing: 1px;
+    }
+
+    #swapBtn {
+      background: linear-gradient(45deg, #ff6b6b, #ee5a6f);
+      color: white;
+    }
+
+    #swapBtn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 5px 20px rgba(255, 107, 107, 0.4);
+    }
+
+    #swapBtn.active {
+      background: linear-gradient(45deg, #4ecdc4, #44a08d);
+    }
+
+    #startBtn {
+      background: linear-gradient(45deg, #4ecdc4, #44a08d);
+      color: white;
+    }
+
+    #startBtn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 5px 20px rgba(78, 205, 196, 0.4);
+    }
+
+    .status {
+      margin-top: 15px;
+      padding: 10px 20px;
+      background: rgba(255,255,255,0.1);
+      border-radius: 10px;
+      color: #fff;
+      font-size: 14px;
+    }
+
+    .label {
+      position: absolute;
+      bottom: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0,0,0,0.7);
+      color: #fff;
+      padding: 5px 15px;
+      border-radius: 15px;
+      font-size: 12px;
+    }
+
+    .swap-indicator {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      background: rgba(255, 107, 107, 0.9);
+      color: white;
+      padding: 5px 15px;
+      border-radius: 15px;
+      font-size: 12px;
+      font-weight: bold;
+      display: none;
+    }
+
+    .swap-indicator.active {
+      display: block;
+    }
+  </style>
+</head>
+<body>
+  <h1>🖐 MediaPipe Hands - L/R Swap</h1>
+  
+  <div class="container">
+    <div class="video-container">
+      <video id="video" playsinline></video>
+      <canvas id="canvas"></canvas>
+      <div class="label">Original (Mirrored)</div>
+      <div class="swap-indicator" id="swapIndicator">SWAPPED</div>
+    </div>
+  </div>
+
+  <div class="controls">
+    <button id="swapBtn">Swap Left/Right</button>
+  </div>
+
+  <div class="status" id="status">Status: Initializing...</div>
+
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js"></script>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    const swapBtn = document.getElementById('swapBtn');
+    const status = document.getElementById('status');
+    const swapIndicator = document.getElementById('swapIndicator');
+
+    let isSwapped = false;
+    let hands = null;
+    let camera = null;
+
+    // Set canvas size
+    canvas.width = 640;
+    canvas.height = 480;
+
+    // Auto-start on page load
+    window.addEventListener('load', startCamera);
+
+    function updateStatus(message) {
+      status.textContent = `Status: ${message}`;
+    }
+
+    function onResults(results) {
+      // Clear canvas
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Draw video frame
+      ctx.save();
+      ctx.drawImage(results.image, 0, 0, canvas.width, canvas.height);
+
+      // Apply swap transformation if enabled
+      if (isSwapped) {
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+      }
+
+      // Draw hand landmarks
+      if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+        for (let i = 0; i < results.multiHandLandmarks.length; i++) {
+          const landmarks = results.multiHandLandmarks[i];
+          const handedness = results.multiHandedness[i];
+          
+          if (!handedness || !handedness[0]) continue;
+          
+          let label = handedness[0].label;
+          let color = handedness[0].label === 'Left' ? '#ff6b6b' : '#4ecdc4';
+          
+          // Swap colors and labels if swap mode is active
+          if (isSwapped) {
+            label = handedness[0].label === 'Left' ? 'Right' : 'Left';
+            color = handedness[0].label === 'Left' ? '#4ecdc4' : '#ff6b6b';
+          }
+
+          // Draw landmarks
+          drawConnectors(ctx, landmarks, HAND_CONNECTIONS, {color: color, lineWidth: 3});
+          drawLandmarks(ctx, landmarks, {color: color, lineWidth: 2, radius: 5});
+
+          // Draw hand label
+          const wrist = landmarks[0];
+          ctx.fillStyle = color;
+          ctx.font = 'bold 16px Arial';
+          ctx.fillText(
+            `${label}`,
+            wrist.x * canvas.width + 10,
+            wrist.y * canvas.height - 10
+          );
+        }
+      }
+
+      ctx.restore();
+      updateStatus(`Hands detected: ${results.multiHandLandmarks ? results.multiHandLandmarks.length : 0}`);
+    }
+
+    async function initHands() {
+      updateStatus('Initializing MediaPipe Hands...');
+      
+      hands = new Hands({locateFile: (file) => {
+        return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+      }});
+
+      hands.setOptions({
+        maxNumHands: 2,
+        modelComplexity: 1,
+        minDetectionConfidence: 0.7,
+        minTrackingConfidence: 0.5
+      });
+
+      hands.onResults(onResults);
+      updateStatus('Hands initialized. Starting camera...');
+    }
+
+    async function startCamera() {
+      try {
+        await initHands();
+
+        camera = new Camera(video, {
+          onFrame: async () => {
+            await hands.send({image: video});
+          },
+          width: 640,
+          height: 480
+        });
+
+        await camera.start();
+        updateStatus('Camera started. Show your hands!');
+      } catch (error) {
+        updateStatus(`Error: ${error.message}`);
+        console.error(error);
+      }
+    }
+
+    // Event listeners
+    swapBtn.addEventListener('click', () => {
+      isSwapped = !isSwapped;
+      swapBtn.classList.toggle('active', isSwapped);
+      swapIndicator.classList.toggle('active', isSwapped);
+      swapBtn.textContent = isSwapped ? 'Swap Back' : 'Swap Left/Right';
+      updateStatus(`Swap mode: ${isSwapped ? 'ON' : 'OFF'}`);
+    });
+
+    // Keyboard shortcut (Space bar to swap)
+    document.addEventListener('keydown', (e) => {
+      if (e.code === 'Space' && !e.target.matches('input, textarea, button')) {
+        e.preventDefault();
+        swapBtn.click();
+      }
+    });
+  </script>
+</body>
+</html>
